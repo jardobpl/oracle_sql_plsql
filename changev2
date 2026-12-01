@@ -1,0 +1,92 @@
+from datetime import datetime
+from pathlib import Path
+
+KATALOG_ZRODEL = Path("zrodla") / "Oracle"
+TYPY = ["Struktury", "Procedury"]
+WCIECIE = "    "
+
+ATRYBUTY_SQLFILE = (
+    'splitStatements="true" '
+    'endDelimiter="/" '
+    'relativeToChangelogFile="true" '
+    'encoding="utf-8"'
+)
+
+
+def sortuj_po_nazwie(elementy):
+    return sorted(elementy, key=lambda p: p.name.upper())
+
+
+def pliki_sql(katalog: Path):
+    return sortuj_po_nazwie(
+        p for p in katalog.iterdir() if p.is_file() and p.suffix.lower() == ".sql"
+    )
+
+
+def changeset(cs_id: str, sciezka_wzgl: str) -> str:
+    return (
+        f'{WCIECIE}<changeSet author="${{userId}}" id="${{jiraId}}/{cs_id}" runOnChange="true">\n'
+        f'{WCIECIE}<sqlFile path="{sciezka_wzgl}" {ATRYBUTY_SQLFILE} />\n'
+        f'{WCIECIE}</changeSet>\n'
+    )
+
+
+def main() -> None:
+    baza = Path(__file__).resolve().parent
+    katalog = baza / KATALOG_ZRODEL
+
+    naglowek = []
+    linie = []
+    licznik = 0
+
+    if not katalog.is_dir():
+        print(f"Uwaga: nie znaleziono katalogu {katalog}, pomijam struktury i procedury.")
+        naglowek.append(
+            "<!-- UWAGA: brak katalogu zrodla/Oracle, pominieto struktury i procedury -->\n\n"
+        )
+    else:
+        for typ in TYPY:
+            katalog_typu = katalog / typ
+            if not katalog_typu.is_dir():
+                print(f"Uwaga: brak katalogu {katalog_typu}, pomijam.")
+                naglowek.append(f"<!-- UWAGA: brak katalogu zrodla/Oracle/{typ}, pominieto -->\n\n")
+                continue
+
+            schematy = sortuj_po_nazwie(d for d in katalog_typu.iterdir() if d.is_dir())
+
+            for kat_schematu in schematy:
+                pliki = pliki_sql(kat_schematu)
+                if not pliki:
+                    continue
+
+                schemat = kat_schematu.name
+                linie.append(f"<!-- {typ.upper()} {schemat} -->\n\n")
+
+                for plik in pliki:
+                    sciezka_wzgl = f"zrodla/Oracle/{typ}/{schemat}/{plik.name}"
+                    linie.append(changeset(f"{schemat}.{plik.name}", sciezka_wzgl))
+                    linie.append("\n")
+                    licznik += 1
+
+    pozostale = pliki_sql(baza)
+    if pozostale:
+        linie.append("<!-- POZOSTALE -->\n\n")
+        for plik in pozostale:
+            linie.append(changeset(plik.name, plik.name))
+            linie.append("\n")
+            licznik += 1
+
+    if licznik == 0:
+        print("Nie znaleziono zadnych plikow .sql.")
+        return
+
+    nazwa_wyniku = datetime.now().strftime("%Y%m%d_%H%M%S") + "_hd.xml"
+    wynik = baza / nazwa_wyniku
+    with open(wynik, "w", encoding="utf-8") as f:
+        f.write("".join(naglowek + linie))
+
+    print(f"Wygenerowano {licznik} wpisow changeSet do pliku: {wynik}")
+
+
+if __name__ == "__main__":
+    main()
