@@ -1,0 +1,89 @@
+<#
+Generuje wpisy <changeSet> dla Liquibase na podstawie plikow .sql
+w katalogu zrodla\Oracle\<Typ>\<schemat>\.
+
+Skrypt umiesc w katalogu, w ktorym jest folder "zrodla".
+Wynik: plik YYYYMMDD_HH24MISS_hd.xml w tym samym katalogu.
+Kolejnosc: najpierw Struktury, potem Procedury; schematy i pliki alfabetycznie.
+#>
+
+# --- Konfiguracja ---------------------------------------------------------
+$KatalogZrodel = 'zrodla\Oracle'
+$Typy          = @('Struktury', 'Procedury')    # kolejnosc blokow w wyniku
+$Wciecie       = '    '
+
+$AtrybutySqlFile = 'splitStatements="true" ' +
+                   'endDelimiter="/" ' +
+                   'relativeToChangelogFile="true" ' +
+                   'encoding="utf-8"'
+# --------------------------------------------------------------------------
+
+# Sortowanie alfabetyczne bez rozrozniania wielkosci liter (jak w wersji Python)
+function Sort-PoNazwie($Elementy) {
+    $tab = @($Elementy)
+    if ($tab.Count -le 1) { return ,$tab }
+    $nazwy = [string[]]($tab | ForEach-Object { $_.Name })
+    [Array]::Sort($nazwy, $tab, [System.StringComparer]::OrdinalIgnoreCase)
+    return ,$tab
+}
+
+function New-ChangeSet($Schemat, $SciezkaWzgl, $NazwaPliku) {
+    $csId = '${jiraId}/' + "$Schemat.$NazwaPliku"
+    return "$Wciecie<changeSet author=`"`${userId}`" id=`"$csId`" runOnChange=`"true`">`n" +
+           "$Wciecie<sqlFile path=`"$SciezkaWzgl`" $AtrybutySqlFile />`n" +
+           "$Wciecie</changeSet>`n"
+}
+
+$Baza    = $PSScriptRoot
+$Katalog = Join-Path $Baza $KatalogZrodel
+
+if (-not (Test-Path -LiteralPath $Katalog -PathType Container)) {
+    Write-Host "BLAD: nie znaleziono katalogu $Katalog"
+    exit 1
+}
+
+$sb      = New-Object System.Text.StringBuilder
+$licznik = 0
+
+foreach ($typ in $Typy) {
+    $katalogTypu = Join-Path $Katalog $typ
+    if (-not (Test-Path -LiteralPath $katalogTypu -PathType Container)) {
+        Write-Host "Uwaga: brak katalogu $katalogTypu, pomijam."
+        continue
+    }
+
+    $schematy = Sort-PoNazwie (Get-ChildItem -LiteralPath $katalogTypu -Directory)
+
+    foreach ($katSchematu in $schematy) {
+        if ($null -eq $katSchematu) { continue }
+
+        $pliki = Sort-PoNazwie (Get-ChildItem -LiteralPath $katSchematu.FullName -File |
+                                Where-Object { $_.Extension -ieq '.sql' })
+        if ($pliki.Count -eq 0 -or $null -eq $pliki[0]) { continue }
+
+        $schemat = $katSchematu.Name
+        [void]$sb.Append("<!-- $($typ.ToUpper()) $schemat -->`n`n")
+
+        foreach ($plik in $pliki) {
+            $sciezkaWzgl = "zrodla/Oracle/$typ/$schemat/$($plik.Name)"
+            [void]$sb.Append((New-ChangeSet $schemat $sciezkaWzgl $plik.Name))
+            [void]$sb.Append("`n")
+            $licznik++
+        }
+    }
+}
+
+if ($licznik -eq 0) {
+    Write-Host "Nie znaleziono zadnych plikow .sql."
+    exit 0
+}
+
+$nazwaWyniku = (Get-Date -Format 'yyyyMMdd_HHmmss') + '_hd.xml'
+$wynik       = Join-Path $Baza $nazwaWyniku
+
+# UTF-8 bez BOM, konce linii jak w systemie (na Windows CRLF, jak w wersji Python)
+$utf8BezBom = New-Object System.Text.UTF8Encoding($false)
+$tekst      = $sb.ToString() -replace "`n", [Environment]::NewLine
+[System.IO.File]::WriteAllText($wynik, $tekst, $utf8BezBom)
+
+Write-Host "Wygenerowano $licznik wpisow changeSet do pliku: $wynik"
