@@ -1,0 +1,135 @@
+$KatalogZrodel = 'zrodla\Oracle'
+$Typy          = @('Struktury', 'Procedury')
+$TypyStalySlash = @('Procedury')
+$Wciecie       = '    '
+
+$PlsqlStart = '^(CREATE\s+(OR\s+REPLACE\s+)?(EDITIONABLE\s+|NONEDITIONABLE\s+)?(PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b|DECLARE\b|BEGIN\b)'
+
+function Sort-PoNazwie($Elementy) {
+    $tab = @($Elementy | Where-Object { $null -ne $_ })
+    if ($tab.Count -le 1) { return ,$tab }
+    $nazwy = [string[]]($tab | ForEach-Object { $_.Name })
+    [Array]::Sort($nazwy, $tab, [System.StringComparer]::OrdinalIgnoreCase)
+    return ,$tab
+}
+
+function Get-PlikiSql($Katalog) {
+    return Sort-PoNazwie (Get-ChildItem -LiteralPath $Katalog -File |
+                          Where-Object { $_.Extension -ieq '.sql' })
+}
+
+function Test-FragmentMieszany($Linie) {
+    $istotne = @($Linie | Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('--') })
+    if ($istotne.Count -eq 0) { return $false }
+    if ($istotne[0].Trim().ToUpper() -match $PlsqlStart) { return $false }
+    $srednik = @($istotne | Where-Object { $_.TrimEnd().EndsWith(';') })
+    return ($srednik.Count -ge 2)
+}
+
+function Get-Separator($Sciezka) {
+    $linie = [System.IO.File]::ReadAllLines($Sciezka, [System.Text.Encoding]::UTF8)
+    $fragmenty = New-Object System.Collections.ArrayList
+    $biezacy   = New-Object System.Collections.ArrayList
+    $jestSlash = $false
+
+    foreach ($l in $linie) {
+        if ($l.Trim() -eq '/') {
+            $jestSlash = $true
+            [void]$fragmenty.Add($biezacy.ToArray())
+            $biezacy = New-Object System.Collections.ArrayList
+        }
+        else {
+            [void]$biezacy.Add($l)
+        }
+    }
+
+    if (-not $jestSlash) { return @{ Separator = ';'; Uwaga = $false } }
+
+    $uwaga = $false
+    foreach ($f in $fragmenty) {
+        if (Test-FragmentMieszany $f) { $uwaga = $true }
+    }
+    $reszta = @($biezacy | Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('--') })
+    if ($reszta.Count -gt 0) { $uwaga = $true }
+
+    return @{ Separator = '/'; Uwaga = $uwaga }
+}
+
+function New-ChangeSet($CsId, $SciezkaWzgl, $Separator, $Uwaga) {
+    $tekst = ''
+    if ($Uwaga) { $tekst += "$Wciecie<!-- UWAGA: sprawdz separator -->`n" }
+    $tekst += "$Wciecie<changeSet author=`"`${userId}`" id=`"`${jiraId}/$CsId`" runOnChange=`"true`">`n" +
+              "$Wciecie<sqlFile path=`"$SciezkaWzgl`" splitStatements=`"true`" endDelimiter=`"$Separator`" relativeToChangelogFile=`"true`" encoding=`"utf-8`" />`n" +
+              "$Wciecie</changeSet>`n"
+    return $tekst
+}
+
+$Baza    = $PSScriptRoot
+$Katalog = Join-Path $Baza $KatalogZrodel
+
+$naglowek = New-Object System.Text.StringBuilder
+$sb       = New-Object System.Text.StringBuilder
+$licznik  = 0
+
+if (-not (Test-Path -LiteralPath $Katalog -PathType Container)) {
+    Write-Host "Uwaga: nie znaleziono katalogu $Katalog, pomijam struktury i procedury."
+    [void]$naglowek.Append("<!-- UWAGA: brak katalogu zrodla/Oracle, pominieto struktury i procedury -->`n`n")
+}
+else {
+    foreach ($typ in $Typy) {
+        $katalogTypu = Join-Path $Katalog $typ
+        if (-not (Test-Path -LiteralPath $katalogTypu -PathType Container)) {
+            Write-Host "Uwaga: brak katalogu $katalogTypu, pomijam."
+            [void]$naglowek.Append("<!-- UWAGA: brak katalogu zrodla/Oracle/$typ, pominieto -->`n`n")
+            continue
+        }
+
+        $schematy = Sort-PoNazwie (Get-ChildItem -LiteralPath $katalogTypu -Directory)
+
+        foreach ($katSchematu in $schematy) {
+            $pliki = Get-PlikiSql $katSchematu.FullName
+            if ($pliki.Count -eq 0) { continue }
+
+            $schemat = $katSchematu.Name
+            [void]$sb.Append("<!-- $($typ.ToUpper()) $schemat -->`n`n")
+
+            foreach ($plik in $pliki) {
+                if ($TypyStalySlash -contains $typ) {
+                    $sep = @{ Separator = '/'; Uwaga = $false }
+                }
+                else {
+                    $sep = Get-Separator $plik.FullName
+                }
+                $sciezkaWzgl = "zrodla/Oracle/$typ/$schemat/$($plik.Name)"
+                [void]$sb.Append((New-ChangeSet "$schemat.$($plik.Name)" $sciezkaWzgl $sep.Separator $sep.Uwaga))
+                [void]$sb.Append("`n")
+                $licznik++
+            }
+        }
+    }
+}
+
+$plikiPozostale = Get-PlikiSql $Baza
+if ($plikiPozostale.Count -gt 0) {
+    [void]$sb.Append("<!-- POZOSTALE -->`n`n")
+    foreach ($plik in $plikiPozostale) {
+        $sep = Get-Separator $plik.FullName
+        [void]$sb.Append((New-ChangeSet $plik.Name $plik.Name $sep.Separator $sep.Uwaga))
+        [void]$sb.Append("`n")
+        $licznik++
+    }
+}
+
+if ($licznik -eq 0) {
+    Write-Host "Nie znaleziono zadnych plikow .sql."
+    exit 0
+}
+
+$nazwaWyniku = (Get-Date -Format 'yyyyMMdd_HHmmss') + '_hd.xml'
+$wynik       = Join-Path $Baza $nazwaWyniku
+
+$utf8BezBom = New-Object System.Text.UTF8Encoding($false)
+$tekst      = ($naglowek.ToString() + $sb.ToString()) -replace "`n", [Environment]::NewLine
+[System.IO.File]::WriteAllText($wynik, $tekst, $utf8BezBom)
+
+Write-Host "Wygenerowano $licznik wpisow changeSet do pliku: $wynik"
