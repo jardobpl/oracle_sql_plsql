@@ -1,0 +1,38 @@
+SELECT x. 
+     , COUNT(*) AS  
+  FROM (SELECT p. 
+             , COUNT(*) AS  
+          FROM   p
+         WHERE 1=1
+           AND p.  = ' '
+         GROUP BY p. ) x
+ WHERE 1=1
+ GROUP BY x. 
+ ORDER BY x. ;
+
+
+SELECT c. 
+     , c. 
+  FROM   c
+ WHERE 1=1
+   AND c.  = ' '
+   AND c.  = ' '
+ ORDER BY c. ;
+
+
+SELECT COUNT(*)                                                         AS  
+     , COUNT(*) FILTER (WHERE r.  > c. )  AS  
+  FROM   c
+  JOIN   r
+    ON r.  = c. 
+ WHERE 1=1;
+
+
+SELECT COUNT(DISTINCT sv. )  AS  
+     , COUNT(st. )           AS  
+     , COUNT(DISTINCT st. ) AS  
+  FROM   sv
+  LEFT JOIN   st
+    ON st.  = sv. 
+ WHERE 1=1
+   AND sv.  = ' ';
