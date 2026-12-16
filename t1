@@ -1,0 +1,47 @@
+SELECT COUNT(*) FILTER (WHERE s.  IS NOT NULL)                          AS  
+     , COUNT(*) FILTER (WHERE UPPER(s. ) = UPPER(s. ))     AS  
+     , COUNT(*) FILTER (WHERE UPPER(s. ) = UPPER(s. ))         AS  
+     , MIN(s. ) FILTER (WHERE s.  IS NOT NULL)           AS  
+  FROM   s
+ WHERE 1=1;
+
+
+SELECT st. 
+     , COUNT(*)                                                                  AS  
+     , COUNT(st. )                                          AS  
+     , COUNT(*) FILTER (WHERE st.  <> st. )      AS  
+     , COUNT(st. )                                                      AS  
+     , COUNT(*) FILTER (WHERE st.  <> st. )                AS  
+  FROM   st
+ WHERE 1=1
+ GROUP BY st. 
+ ORDER BY st. ;
+
+
+SELECT c. 
+     , COUNT(*)                AS  
+     , MIN(c. ) AS  
+     , MAX(c. ) AS  
+  FROM   c
+ WHERE 1=1
+ GROUP BY c. 
+ ORDER BY   DESC;
+
+
+SELECT DISTINCT UPPER(s. )                                   AS  
+     , REPLACE(LOWER(TRANSLATE(s. 
+                             , ' '
+                             , ' ')), ' ', ' ')                 AS  
+  FROM   s
+ WHERE 1=1
+   AND s.  IS NOT NULL;
+
+
+
+SELECT h. 
+     , COUNT(*) AS  
+  FROM   h
+ WHERE 1=1
+   AND LOWER(h. ) IN (' ', ' ', ' '
+                            , ' ', ' ', ' ')
+ GROUP BY h. ;
