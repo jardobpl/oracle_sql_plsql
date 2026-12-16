@@ -1,0 +1,115 @@
+SELECT COUNT(*) FILTER (WHERE h.  = ' '
+                          AND h. ::text ~ ' ')  AS  
+     , COUNT(*) FILTER (WHERE h.  = ' '
+                          AND h. ::text LIKE ' ')      AS  
+     , COUNT(*) FILTER (WHERE h.  = ' '
+                          AND h.  ILIKE ' ')                  AS  
+  FROM   h
+ WHERE 1=1
+   AND h.  = ' ';
+
+
+SELECT h. 
+     , COUNT(DISTINCT h. )                                     AS  
+     , STRING_AGG(DISTINCT h.  || ' ' || h. , ' ') AS  
+  FROM   h
+ WHERE 1=1
+   AND UPPER(h. ) <> ' '
+ GROUP BY h. 
+HAVING COUNT(DISTINCT h. ) > 1
+ ORDER BY   DESC
+ LIMIT 50;
+
+
+
+
+
+
+SELECT s. 
+     , COUNT(*)                                                AS  
+     , COUNT(*) FILTER (WHERE s.  IS NOT NULL)  AS  
+  FROM   s
+ WHERE 1=1
+ GROUP BY s. 
+ ORDER BY s. ;
+
+
+SELECT x. 
+     , x. 
+     , CASE
+         WHEN UPPER(x. ) = ' ' THEN ' '
+         WHEN EXISTS (SELECT 1
+                        FROM   e
+                       WHERE 1=1
+                         AND UPPER(e. ) = UPPER(x. )) THEN ' '
+         ELSE ' '
+       END        AS  
+     , COUNT(*)   AS  
+  FROM (SELECT ' '   AS  
+             , s.    AS  
+          FROM   s
+         WHERE 1=1
+        UNION ALL
+        SELECT ' '
+             , s. 
+          FROM   s
+         WHERE 1=1) x
+ WHERE 1=1
+ GROUP BY x. 
+        , x. 
+ ORDER BY x. 
+        ,   DESC;
+
+
+SELECT c. 
+     , COUNT(*)                                                     AS  
+     , COUNT(*) FILTER (WHERE c.  IS NOT NULL)  AS  
+  FROM   c
+ WHERE 1=1
+ GROUP BY c. 
+ ORDER BY c. ;
+
+
+SELECT e. 
+     , e. 
+     , e. 
+  FROM   e
+ WHERE 1=1
+   AND e. ::text IN (' ', ' ', ' ');
+
+
+SELECT x. 
+     , COUNT(*) AS  
+  FROM (SELECT ci. 
+             , COUNT(*) AS  
+          FROM   ci
+         WHERE 1=1
+         GROUP BY ci. ) x
+ WHERE 1=1
+ GROUP BY x. 
+ ORDER BY x. ;
+
+
+SELECT x. 
+     , COUNT(*) AS  
+  FROM (SELECT st. 
+             , COUNT(*) AS  
+          FROM   st
+         WHERE 1=1
+         GROUP BY st. ) x
+ WHERE 1=1
+ GROUP BY x. 
+ ORDER BY x. ;
+
+
+SELECT x. 
+     , COUNT(*) AS  
+  FROM (SELECT cl. 
+             , COUNT(*) AS  
+          FROM   cl
+         WHERE 1=1
+           AND cl.  = ' '
+         GROUP BY cl. ) x
+ WHERE 1=1
+ GROUP BY x. 
+ ORDER BY x. ;
