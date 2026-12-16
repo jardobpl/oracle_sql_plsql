@@ -1,0 +1,49 @@
+SELECT h. ,
+COUNT(*) AS  ,
+COUNT(*) FILTER (WHERE h. ::text LIKE ' ') AS  ,
+COUNT(*) FILTER (WHERE h. ::text LIKE ' ') AS  
+FROM   h
+WHERE 1=1
+AND h.  = ' '
+AND UPPER(h. ) = ' '
+GROUP BY h. 
+ORDER BY   DESC;
+
+
+SELECT h. ,
+CASE
+WHEN h.  ~* ' ' THEN ' '
+WHEN UPPER(h. ) = ' ' THEN ' '
+WHEN h.  IS NULL THEN ' '
+WHEN h.  ~ ' ' THEN ' '
+WHEN h.  LIKE ' ' THEN ' '
+ELSE ' '
+END AS  ,
+COUNT(*) AS  ,
+COUNT(DISTINCT h. ) AS  ,
+MIN(h. ) AS  ,
+MAX(h. ) AS  
+FROM   h
+WHERE 1=1
+GROUP BY 1, 2
+ORDER BY 1,   DESC;
+
+
+WITH   ( ,  ) AS (
+VALUES (' ', ' '),
+(' ', ' ')
+)
+SELECT p. ,
+CASE WHEN UPPER(h. ) = p.  THEN ' ' ELSE ' ' END AS  ,
+COUNT(*) AS  ,
+MIN(h. ) AS  ,
+MAX(h. ) AS  
+FROM   p
+JOIN   h
+ON UPPER(h. ) = p. 
+OR LOWER(h. ) = p. 
+WHERE 1=1
+GROUP BY p. ,
+2
+ORDER BY p. ,
+ ;
