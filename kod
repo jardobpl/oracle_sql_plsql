@@ -1,0 +1,225 @@
+"""
+Usuwa nadmiarowe spacje i tabulatory z plikow SQL.
+
+Zasady:
+- wciecie na poczatku linii zostaje, tabulator we wcieciu = 4 spacje,
+- ciag spacji/tabulatorow w srodku linii = 1 spacja,
+- spacje i tabulatory na koncu linii sa usuwane,
+- literaly ('...', q'[...]', $$...$$) i identyfikatory "..." bez zmian,
+- komentarze -- i /* */ sa czyszczone jak zwykly kod.
+
+Wynik zapisywany obok oryginalu jako <nazwa>_clean<rozszerzenie>, w UTF-8 bez BOM.
+Oryginalne konce linii (CRLF/LF) sa zachowane.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+# Rozszerzenia do skanowania. Dopisz kolejne, np. ".pks", ".pkb", ".prc", ".fnc", ".trg", ".vw"
+EXTENSIONS = (".sql",)
+
+# Przyrostek nowego pliku. Pliki z tym przyrostkiem sa pomijane przy skanowaniu.
+SUFFIX = "_clean"
+
+# Kolejnosc prob odczytu pliku
+INPUT_ENCODINGS = ("utf-8-sig", "cp1250")
+
+TAB_AS_SPACES = "    "
+WHITESPACE = " \t"
+Q_CLOSE = {"[": "]", "{": "}", "(": ")", "<": ">"}
+DOLLAR_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$")
+LINE_END_RE = re.compile(r"(\r\n|\r|\n)")
+
+
+def is_ident_char(ch):
+    return ch.isalnum() or ch in "_$#"
+
+
+def find_quoted_end(text, start, quote):
+    """Koniec literalu '...' lub "..." z obsluga podwojonego cudzyslowu."""
+    pos = start + 1
+    end = -1
+    while end < 0:
+        k = text.find(quote, pos)
+        if k < 0:
+            end = len(text)
+        elif text[k + 1:k + 2] == quote:
+            pos = k + 2
+        else:
+            end = k + 1
+    return end
+
+
+def is_q_quote(text, i):
+    """Sprawdza, czy apostrof na pozycji i otwiera q'...' lub nq'...'."""
+    if i < 1 or text[i - 1] not in "qQ":
+        return False
+    before = text[i - 2] if i >= 2 else ""
+    if not before or not is_ident_char(before):
+        return True
+    before2 = text[i - 3] if i >= 3 else ""
+    return before in "nN" and (not before2 or not is_ident_char(before2))
+
+
+def find_q_quote_end(text, i):
+    n = len(text)
+    if i + 1 >= n:
+        return n
+    close = Q_CLOSE.get(text[i + 1], text[i + 1])
+    k = text.find(close + "'", i + 2)
+    return n if k < 0 else k + 2
+
+
+def build_mask(text):
+    """Zwraca maske znakow chronionych (1 = literal, nie ruszac) i liczbe niezamknietych literalow."""
+    n = len(text)
+    mask = bytearray(n)
+    unclosed = 0
+    i = 0
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        end = -1
+        if ch == "-" and nxt == "-":
+            k = text.find("\n", i)
+            i = n if k < 0 else k
+        elif ch == "/" and nxt == "*":
+            k = text.find("*/", i + 2)
+            i = n if k < 0 else k + 2
+        elif ch == "'":
+            end = find_q_quote_end(text, i) if is_q_quote(text, i) else find_quoted_end(text, i, "'")
+        elif ch == '"':
+            end = find_quoted_end(text, i, '"')
+        elif ch == "$" and (i == 0 or not is_ident_char(text[i - 1])):
+            m = DOLLAR_RE.match(text, i)
+            tag = m.group(0) if m else ""
+            after = text[m.end():m.end() + 1] if m else ""
+            if not m or (tag == "$$" and after and (after.isalnum() or after == "_")):
+                # Brak znacznika albo dyrektywa Oracle typu $$PLSQL_UNIT
+                i = m.end() if m else i + 1
+            else:
+                k = text.find(tag, m.end())
+                end = n if k < 0 else k + len(tag)
+        else:
+            i += 1
+        if end >= 0:
+            if end == n and not text.endswith(("'", '"', "$")):
+                unclosed += 1
+            mask[i:end] = b"\x01" * (end - i)
+            i = end
+    return mask, unclosed
+
+
+def clean_line(body, mask, start):
+    """Czysci jedna linie (bez znaku konca linii). start = pozycja linii w calym tekscie."""
+    n = len(body)
+    result = []
+    i = 0
+    if n and not mask[start]:
+        while i < n and body[i] in WHITESPACE and not mask[start + i]:
+            i += 1
+        if i < n:
+            result.append(body[:i].replace("\t", TAB_AS_SPACES))
+    while i < n:
+        if body[i] in WHITESPACE and not mask[start + i]:
+            j = i
+            while j < n and body[j] in WHITESPACE and not mask[start + j]:
+                j += 1
+            if j < n:
+                result.append(" ")
+            i = j
+        else:
+            result.append(body[i])
+            i += 1
+    return "".join(result)
+
+
+def clean_text(text):
+    mask, unclosed = build_mask(text)
+    parts = LINE_END_RE.split(text)
+    result = []
+    pos = 0
+    for idx, part in enumerate(parts):
+        if idx % 2 == 0:
+            result.append(clean_line(part, mask, pos))
+        else:
+            result.append(part)
+        pos += len(part)
+    return "".join(result), unclosed
+
+
+def read_text(path):
+    data = path.read_bytes()
+    for enc in INPUT_ENCODINGS:
+        try:
+            return data.decode(enc), enc
+        except UnicodeDecodeError:
+            pass
+    return None, None
+
+
+def find_files(root):
+    files = [
+        p for p in root.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in EXTENSIONS
+        and not p.stem.endswith(SUFFIX)
+    ]
+    return sorted(files, key=lambda p: str(p).lower())
+
+
+def ask_selection(count):
+    """Zwraca liste numerow, pusta liste przy anulowaniu."""
+    while True:
+        raw = input("\nPodaj numery po przecinku (0 = anuluj, liczba > %d = wszystkie): " % count)
+        try:
+            numbers = [int(x) for x in raw.replace(" ", "").split(",") if x]
+        except ValueError:
+            numbers = []
+        if not numbers or any(x < 0 for x in numbers):
+            print("Niepoprawne dane, sprobuj ponownie.")
+        elif 0 in numbers:
+            return []
+        elif any(x > count for x in numbers):
+            return list(range(1, count + 1))
+        else:
+            return sorted(set(numbers))
+
+
+def process_file(path):
+    text, enc = read_text(path)
+    if text is None:
+        print("BLAD\t%s\tnie udalo sie odczytac (kodowanie)" % path.name)
+        return
+    cleaned, unclosed = clean_text(text)
+    out_path = path.with_name(path.stem + SUFFIX + path.suffix)
+    out_path.write_bytes(cleaned.encode("utf-8"))
+    changed = sum(
+        1 for a, b in zip(LINE_END_RE.split(text)[::2], LINE_END_RE.split(cleaned)[::2]) if a != b
+    )
+    print("OK\t%s\t%s\tzmienione linie: %d" % (out_path.name, enc, changed))
+    if unclosed:
+        print("UWAGA\t%s\tniezamkniety literal, reszta pliku bez zmian" % path.name)
+
+
+def main():
+    root = Path(__file__).resolve().parent
+    files = find_files(root)
+    if not files:
+        print("Brak plikow %s w %s" % (", ".join(EXTENSIONS), root))
+    else:
+        print("Pliki w %s:\n" % root)
+        for nr, path in enumerate(files, start=1):
+            print("%3d\t%s" % (nr, path.relative_to(root)))
+        selected = ask_selection(len(files))
+        if not selected:
+            print("Anulowano.")
+        for nr in selected:
+            process_file(files[nr - 1])
+    if sys.stdin.isatty():
+        input("\nEnter = koniec")
+
+
+if __name__ == "__main__":
+    main()
